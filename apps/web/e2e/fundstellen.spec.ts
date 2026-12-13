@@ -5,7 +5,7 @@ import { belegLoeschen } from "./einrichtung.ts";
 import { HANDY, LAPTOP } from "./kopfzeile.ts";
 import { bilder, gehe } from "./warten.ts";
 
-/** Fundstellen der Werte im Beleg (#2028): Boxen im Blatt, Nummern am Formular. Alle Daten sind erfunden. */
+/** Fundstellen der Werte im Beleg (#2028): Markierungen im Viewer, Nummern am Formular. Alle Daten sind erfunden. */
 
 test.use({ storageState: SESSION, viewport: LAPTOP });
 test.describe.configure({ mode: "serial" });
@@ -42,7 +42,8 @@ test.afterAll(async ({ browser }) => {
   await page.close();
 });
 
-const box = (page: Page, nr: number) => page.locator(`.preview-pane-file [data-fund-box="${nr}"]`);
+/** Die Box der Fundstelle `nr`: Markierungen des Viewers in der Reihenfolge der Nummern */
+const box = (page: Page, nr: number) => page.locator(".preview-pane-file .pdf-highlight").nth(nr - 1);
 
 async function oeffnen(page: Page) {
   await gehe(page, adresse);
@@ -52,7 +53,7 @@ async function oeffnen(page: Page) {
 test("umrahmt jeden gefundenen Wert und nummeriert ihn am Feld; Zeigen hebt beide Seiten hervor", async ({ page }) => {
   await oeffnen(page);
   const beleg = page.getByRole("region", { name: "Beleg" });
-  await expect(beleg.locator("[data-fund-box]")).toHaveCount(3);
+  await expect(beleg.locator(".pdf-highlight")).toHaveCount(3);
   await expect(beleg.getByRole("button", { name: "1: Rechnungsnummer KN-4711, zum Feld" })).toBeVisible();
   await expect(page.locator("#beleg-form [data-fund-marke]")).toHaveText(["1", "2", "3"]);
 
@@ -75,8 +76,8 @@ test("Fokus im Feld rollt die Box ins Bild; die Boxen bleiben beim Zoomen an ihr
   // Seite und Box gemeinsam in einem Frame messen: sonst verschiebt weiches Scrollen die Seite zwischen beiden Abfragen
   const lage = () =>
     beleg.evaluate((el) => {
-      const seite = el.querySelector(".seite")!.getBoundingClientRect();
-      const b = el.querySelector('[data-fund-box="1"]')!.getBoundingClientRect();
+      const seite = el.querySelector(".pdf-viewer-page")!.getBoundingClientRect();
+      const b = el.querySelector(".pdf-highlight")!.getBoundingClientRect();
       return { x: (b.x - seite.x) / seite.width, y: (b.y - seite.y) / seite.height };
     });
   const vorher = await lage();
@@ -95,12 +96,12 @@ test("Fokus im Feld rollt die Box ins Bild; die Boxen bleiben beim Zoomen an ihr
   await expect(schalter).toHaveAttribute("aria-pressed", "true");
   await schalter.click();
   await expect(schalter).toHaveAttribute("aria-pressed", "false");
-  await expect(beleg.locator("[data-fund-box]")).toHaveCount(0);
+  await expect(beleg.locator(".pdf-highlight")).toHaveCount(0);
 
   // Die Wahl gilt auch beim nächsten Aufruf, bis man sie wieder einblendet
   await gehe(page, adresse);
   await expect(beleg.getByRole("button", { name: "Fundstellen zeigen" })).toHaveAttribute("aria-pressed", "false");
-  await expect(beleg.locator("[data-fund-box]")).toHaveCount(0);
+  await expect(beleg.locator(".pdf-highlight")).toHaveCount(0);
   await beleg.getByRole("button", { name: "Fundstellen zeigen" }).click();
   await oeffnen(page);
   await expect(beleg.getByRole("button", { name: "Fundstellen zeigen" })).toHaveAttribute("aria-pressed", "true");
@@ -117,8 +118,8 @@ test.describe("am Handy", () => {
     await expect(liste.getByRole("button")).toHaveCount(3);
     await liste.getByRole("button", { name: /Gesamt/ }).click();
     await expect(liste.getByRole("button", { name: /Gesamt/ })).toHaveClass(/aktiv/);
-    await expect(blatt.locator('[data-fund-box="3"]')).toHaveClass(/aktiv/);
-    await expect(blatt.locator('[data-fund-box="3"]')).toBeInViewport();
+    await expect(blatt.locator(".pdf-highlight").nth(2)).toHaveClass(/aktiv/);
+    await expect(blatt.locator(".pdf-highlight").nth(2)).toBeInViewport();
     await page.screenshot({ path: test.info().outputPath("fundstellen-handy.png") });
   });
 

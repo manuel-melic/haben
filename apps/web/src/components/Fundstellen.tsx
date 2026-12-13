@@ -1,15 +1,13 @@
-import { createContext, type FocusEvent, type PointerEvent, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type FocusEvent, type PointerEvent, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { ladeVorschaudaten } from "../lib/belegseiten.ts";
 import type { Fundstelle, Fundstellen as FundstellenDaten } from "../lib/fundstellen.ts";
-import { nrLagen } from "../lib/fundstellen-lagen.ts";
 import { Icon } from "./Icon.tsx";
 
 /*
- * Fundstellen der Werte im Beleg (#2028): Im Blatt umrahmt eine nummerierte Box jeden Wert des Formulars, den Haben im
- * Text des PDF findet, am Feld steht dieselbe Nummer. Zeigen, Klick oder Fokus auf einer Seite hebt beide hervor; ein Fokus im
- * Feld rollt die Box ins Bild, die Nummer an der Box führt zum Feld, aus der Überblendung auch. Ein
- * ausgelesener Wert, der nicht im Text steht, trägt am Feld einen Hinweis in Warnfarbe. Ohne Anbieter (Bankseite,
- * Belegliste) zeigt die Seitenansicht nichts davon.
+ * Fundstellen der Werte im Beleg (#2028): Im Blatt markiert der Viewer jeden Wert des Formulars, den Haben im Text des
+ * PDF findet (`setMarks`), am Feld steht seine Nummer. Zeigen, Klick oder Fokus auf Feld oder Eintrag heben die Nummer
+ * hervor; ein Fokus im Feld rollt die Markierung ins Bild (`show`). Ein ausgelesener Wert, der nicht im Text steht, trägt
+ * am Feld einen Hinweis in Warnfarbe. Ohne Anbieter (Bankseite, Belegliste) zeigt die Belegansicht nichts davon.
  */
 
 interface FundstellenStand {
@@ -27,7 +25,7 @@ interface FundstellenStand {
 
 const Kontext = createContext<FundstellenStand | null>(null);
 
-const useFundstellen = () => useContext(Kontext);
+export const useFundstellen = () => useContext(Kontext);
 
 /**
  * `stand`: wechselt mit jedem Speichern und Auslesen, dann sucht der Server neu. `laden` ruft die Serverfunktion; die Seite
@@ -93,107 +91,22 @@ function merkeSichtbar(sichtbar: boolean) {
   }
 }
 
-/** Rollt nur den Rollbereich der Seitenansicht, nie die Seite: Wer im Formular tippt, bleibt, wo er ist */
-function rolleInsBild(element: Element) {
-  const rollen = element.closest(".seiten-rollen");
-  if (!rollen) return;
-  const r = rollen.getBoundingClientRect();
-  const e = element.getBoundingClientRect();
-  const innen = e.top >= r.top && e.bottom <= r.bottom && e.left >= r.left && e.right <= r.right;
-  if (innen) return;
-  const glatt = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-  rollen.scrollBy({ top: e.top + e.height / 2 - (r.top + r.height / 2), left: e.left + e.width / 2 - (r.left + r.width / 2), behavior: glatt });
+/** Je Belegansicht im Dokument: rollt ihren Viewer zur Fundstelle mit dieser Nummer (Belegansicht.tsx) */
+const ANSICHTEN = new WeakMap<Element, (nr: number) => void>();
+
+/** Meldet eine Belegansicht an; zurück kommt, was sie wieder abmeldet */
+export function ansichtAnmelden(element: Element, zeigen: (nr: number) => void): () => void {
+  ANSICHTEN.set(element, zeigen);
+  return () => ANSICHTEN.delete(element);
 }
 
-/** Zur Box im Blatt neben dem Formular */
+/** Zur Markierung im Beleg neben dem Formular; der Viewer rollt nur sich selbst, nie die Seite */
 function zurBox(nr: number) {
-  const box = document.querySelector(`.preview-pane-file [data-fund-box="${nr}"]`);
-  if (box) rolleInsBild(box);
+  const ansicht = document.querySelector(".preview-pane-file .beleg-ansicht");
+  if (ansicht) ANSICHTEN.get(ansicht)?.(nr);
 }
 
-/**
- * Zum Feld im Formular (aus einem zugeklappten Abschnitt wie „Steuer und Währung“ klappt es auf). Aus der Überblendung (Handy, „Vergrößern“) wie neben dem
- * Formular: Sie schließt sich, dahinter steht das Feld
- */
-function zumFeld(start: Element, fund: Fundstelle) {
-  const bereich = document.querySelector(`#beleg-form [data-fund="${fund.feld}"]`);
-  if (!bereich) return;
-  // Geschlossen ist das Formular nicht mehr gesperrt; der Fokus landet danach im Feld, nicht wieder auf dem Auslöser
-  start.closest<HTMLDialogElement>("dialog.preview-dialog")?.close();
-  const zu = bereich.closest("details");
-  if (zu && !zu.open) zu.open = true;
-  const feld = bereich.matches("input, textarea") ? (bereich as HTMLElement) : bereich.querySelector<HTMLElement>("input, textarea, [role=combobox]");
-  // Nach dem Aufklappen: Erst dann lässt sich das Feld fokussieren
-  requestAnimationFrame(() => {
-    feld?.focus({ preventScroll: true });
-    (feld ?? bereich).scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  });
-}
-
-const prozent = (anteil: number) => `${Math.round(anteil * 100_000) / 1000}%`;
-
-/** Die Boxen einer Seite, im Blatt: So drehen und zoomen sie mit dem Bild */
-export function FundBoxen({ seite }: { seite: number }) {
-  const stand = useFundstellen();
-  const ebene = useRef<HTMLDivElement>(null);
-  const [blatt, setBlatt] = useState({ breite: 595, hoehe: 842 });
-  const sichtbar = Boolean(stand?.sichtbar);
-  const hier = useMemo(() => (stand ? stand.daten.gefunden.filter((f) => f.seite === seite) : []), [stand, seite]);
-  useEffect(() => {
-    const el = ebene.current;
-    if (!el || !sichtbar || hier.length === 0) return;
-    const messen = () => {
-      if (el.clientWidth > 0 && el.clientHeight > 0)
-        setBlatt((alt) => (alt.breite === el.clientWidth && alt.hoehe === el.clientHeight ? alt : { breite: el.clientWidth, hoehe: el.clientHeight }));
-    };
-    messen();
-    if (typeof ResizeObserver === "undefined") return;
-    const beobachter = new ResizeObserver(messen);
-    beobachter.observe(el);
-    return () => beobachter.disconnect();
-  }, [sichtbar, hier.length]);
-  const text = stand?.daten.text?.[seite] ?? [];
-  const lagen = useMemo(() => nrLagen(hier, text, blatt), [hier, text, blatt]);
-  if (!stand || !sichtbar || hier.length === 0) return null;
-  return (
-    <div ref={ebene} className="fund-ebene">
-      {hier.map((f) => {
-        const lage = lagen[f.nr];
-        const stil = lage
-          ? { left: `${Math.round((lage.x - f.box.x * blatt.breite) * 10) / 10}px`, top: `${Math.round((lage.y - f.box.y * blatt.hoehe) * 10) / 10}px` }
-          : undefined;
-        return (
-          <div
-            key={f.nr}
-            className={stand.aktiv === f.nr ? "fund-box aktiv" : "fund-box"}
-            data-fund-box={f.nr}
-            style={{ left: prozent(f.box.x), top: prozent(f.box.y), width: prozent(f.box.breite), height: prozent(f.box.hoehe) }}
-          >
-            {/* Nur die Nummer nimmt Zeiger und Fokus an: Den Text darunter markiert und kopiert man weiter. Gezeigt wird erst bei
-                Bewegung: Rollt nach einem Klick ein anderer Eintrag unter den stehenden Zeiger, bleibt der gewählte hervorgehoben */}
-            <button
-              type="button"
-              className="fund-nr"
-              style={stil}
-              aria-label={`${f.nr}: ${f.name} ${f.wert}, zum Feld`}
-              onPointerMove={() => stand.zeigen(f.nr)}
-              onPointerLeave={() => stand.zeigen(null)}
-              onFocus={() => stand.waehlen(f.nr)}
-              onClick={(e) => {
-                stand.waehlen(f.nr);
-                zumFeld(e.currentTarget, f);
-              }}
-            >
-              {f.nr}
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Schalter in der Leiste der Seitenansicht; ohne Fundstellen fehlt er */
+/** Schalter über der Belegansicht; ohne Fundstellen fehlt er */
 export function FundSchalter() {
   const stand = useFundstellen();
   if (!stand || stand.daten.gefunden.length === 0) return null;
@@ -281,8 +194,8 @@ export function FundListe() {
               onClick={(e) => {
                 stand.waehlen(f.nr);
                 if (!stand.sichtbar) stand.setSichtbar(true);
-                const box = e.currentTarget.closest(".seitenansicht")?.querySelector(`[data-fund-box="${f.nr}"]`);
-                if (box) rolleInsBild(box);
+                const ansicht = e.currentTarget.closest(".beleg-ansicht");
+                if (ansicht) ANSICHTEN.get(ansicht)?.(f.nr);
               }}
             >
               <span className="fund-marke" aria-hidden="true">
