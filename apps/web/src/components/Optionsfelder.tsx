@@ -14,23 +14,38 @@ export function Optionsfelder<T extends string>({
   describedBy,
 }: {
   label: string;
-  options: readonly { value: T; label: string }[];
+  /** `gesperrt`: Grund, warum die Option gerade nicht geht; er steht unter den Optionen (DESIGN.md, Gesperrte Knöpfe) */
+  options: readonly { value: T; label: string; gesperrt?: string | undefined }[];
   value: T;
   onChange: (value: T) => void;
   describedBy?: string | undefined;
 }) {
   const name = useId();
+  const gruende = options.filter((option) => option.gesperrt);
   return (
     <fieldset className="field optionsfelder" aria-describedby={describedBy}>
       <legend>{label}</legend>
       <div className="optionsfelder-reihe">
         {options.map((option) => (
           <label key={option.value} className="checkbox">
-            <input type="radio" name={name} value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
+            <input
+              type="radio"
+              name={name}
+              value={option.value}
+              checked={value === option.value}
+              disabled={Boolean(option.gesperrt)}
+              aria-describedby={option.gesperrt ? `${name}-${option.value}` : undefined}
+              onChange={() => onChange(option.value)}
+            />
             {option.label}
           </label>
         ))}
       </div>
+      {gruende.map((option) => (
+        <p key={option.value} id={`${name}-${option.value}`} className="field-hint">
+          {option.gesperrt}
+        </p>
+      ))}
     </fieldset>
   );
 }
