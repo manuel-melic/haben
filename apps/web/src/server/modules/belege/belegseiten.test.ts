@@ -6,7 +6,7 @@ import type { LeseAnfrage } from "../../lese-route.ts";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
 import { scanPdf, textPdf } from "./test-text-pdf.ts";
 
-vi.mock("../../rollen.ts", () => ({ pruefeZugriff: async () => ({ id: "inhaber", role: "inhaber" }) }));
+vi.mock("../../rollen.ts", () => ({ pruefeZugriff: vi.fn(async () => ({ id: "inhaber", role: "inhaber" })) }));
 
 /* Seiten eines Belegs aus der Ablage für die Vorschau (#2155). Alle Daten sind erfunden. */
 
@@ -43,6 +43,15 @@ function pdfProzesse(): number[] {
         .map(ausProc)
     : execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8" }).split("\n").map(ausPs);
   return alle.filter((prozess) => prozess?.eltern === process.pid && /pdf.*worker/.test(prozess.befehl)).map((prozess) => prozess?.pid ?? 0);
+}
+
+/** GET /api/belegsuche/<id>?q=<text>, wie der Browser ihn schickt; `null` ohne Suchtext */
+async function sucheAbrufen(id: string, text: string | null): Promise<Response> {
+  const { Route } = await import("../../../routes/api/belegsuche/$id.ts");
+  const { handlers } = Route.options.server as { handlers: { GET: (args: LeseAnfrage<"id">) => Promise<Response> } };
+  const adresse = new URL(`http://localhost/api/belegsuche/${encodeURIComponent(id)}`);
+  if (text !== null) adresse.searchParams.set("q", text);
+  return handlers.GET({ request: new Request(adresse), params: { id } });
 }
 
 describe.skipIf(!testDatabaseUrl)("Seiten eines Belegs aus der Ablage (Postgres, #2155)", () => {
@@ -189,6 +198,62 @@ describe.skipIf(!testDatabaseUrl)("Seiten eines Belegs aus der Ablage (Postgres,
     ] as const;
     for (const [nr, breite] of gibtEsNicht) expect((await abruf(nr, breite)).status, `Seite ${nr}, Breite ${breite}`).toBe(404);
     expect((await abruf("1", "600", "keine-uuid")).status).toBe(404);
+  }, 30_000);
+
+  it("sucht über /api/belegsuche im PDF eines Belegs, ohne dass Browser oder Proxy die Antwort speichern", async () => {
+    const pdf = await documents.uploadDocument(actor, { bytes: textPdf(["Rechnung 4711\nSumme 119,00 EUR", "Summe Seite zwei"]), filename: "suche.pdf" });
+    const treffer = await sucheAbrufen(pdf.id, "summe");
+    expect(treffer.status).toBe(200);
+    expect(Object.fromEntries(treffer.headers)).toMatchObject({
+      "content-type": expect.stringMatching(/^application\/json/),
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "sandbox; default-src 'none'",
+    });
+    const { hits, truncated } = (await treffer.json()) as { hits: { page: number; boxes: { x: number }[] }[]; truncated: boolean };
+    expect(hits.map((hit) => hit.page)).toEqual([1, 2]);
+    expect(hits[0]?.boxes[0]?.x).toBeCloseTo(50, 0);
+    expect(truncated).toBe(false);
+    // Ohne Buchstaben oder Ziffern findet die Suche nichts; ein leeres Feld ist keine Störung
+    expect(await (await sucheAbrufen(pdf.id, "")).json()).toEqual({ hits: [], truncated: false });
+
+    using suche = vi.spyOn(await import("./index.ts"), "belegSuche").mockResolvedValueOnce("ausgelastet");
+    const voll = await sucheAbrufen(pdf.id, "summe");
+    expect(voll.status).toBe(429);
+    expect(voll.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(suche).toHaveBeenCalledWith("inhaber", pdf.id, "summe");
+  }, 30_000);
+
+  it("Angriff: Die Suche gibt ohne Zugriff, für ein Bild, einen fremden oder unbekannten Beleg und mit überlangem Text nichts heraus", async () => {
+    const pdf = await documents.uploadDocument(actor, { bytes: textPdf(["Geheimer Vermerk 0815"]), filename: "geheim.pdf" });
+    const bild = await documents.uploadDocument(actor, {
+      bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 7, 7, 96]),
+      filename: "foto.jpg",
+    });
+    const suche = vi.spyOn(await import("./index.ts"), "belegSuche");
+    try {
+      // Ohne Sitzung oder ohne Recht „lesen“ antwortet die Prüfung der Rollen, bevor gesucht wird
+      const { pruefeZugriff } = await import("../../rollen.ts");
+      vi.mocked(pruefeZugriff).mockResolvedValueOnce(new Response("Nicht angemeldet", { status: 401 }));
+      expect((await sucheAbrufen(pdf.id, "Vermerk")).status).toBe(401);
+      expect(suche).not.toHaveBeenCalled();
+      // Haben trennt Belege nicht nach Nutzern: Ein fremder Beleg ist einer, den es hier nicht gibt
+      for (const id of ["00000000-0000-4000-8000-000000000000", bild.id]) {
+        const antwort = await sucheAbrufen(id, "Vermerk");
+        expect(antwort.status, id).toBe(404);
+        expect(await antwort.text()).not.toContain("0815");
+      }
+      expect((await sucheAbrufen("../beleg/x", "Vermerk")).status).toBe(404);
+      // Mehr als 256 Zeichen nimmt der Leser nicht; ohne Text gibt es nichts zu suchen
+      expect((await sucheAbrufen(pdf.id, "a".repeat(256))).status).toBe(200);
+      const lang = await sucheAbrufen(pdf.id, "a".repeat(257));
+      expect(lang.status).toBe(400);
+      expect(lang.headers.get("Cache-Control")).toBe("private, no-store");
+      expect((await sucheAbrufen(pdf.id, null)).status).toBe(400);
+      expect(suche.mock.calls.map(([, , text]) => text.length)).toEqual([7, 7, 256]);
+    } finally {
+      suche.mockRestore();
+    }
   }, 30_000);
 
   it("beendet beim Herunterfahren den Prozess, der PDFs liest: Laufende und wartende Seiten hielten den Server sonst am Leben", async () => {

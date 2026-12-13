@@ -95,6 +95,7 @@ import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiBankCallbackRouteImport } from './routes/api/bank/callback'
 import { Route as ApiBelegIdRouteImport } from './routes/api/beleg/$id'
 import { Route as ApiBelegeTeilenRouteImport } from './routes/api/belege/teilen'
+import { Route as ApiBelegsucheIdRouteImport } from './routes/api/belegsuche/$id'
 import { Route as ApiDatevJahrRouteImport } from './routes/api/datev/$jahr'
 import { Route as ApiDauerbelegIdRouteImport } from './routes/api/dauerbeleg/$id'
 import { Route as ApiEingangEbayKontoloeschungRouteImport } from './routes/api/eingang/ebay-kontoloeschung'
@@ -590,6 +591,11 @@ const ApiBelegeTeilenRoute = ApiBelegeTeilenRouteImport.update({
   path: '/api/belege/teilen',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiBelegsucheIdRoute = ApiBelegsucheIdRouteImport.update({
+  id: '/api/belegsuche/$id',
+  path: '/api/belegsuche/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiDatevJahrRoute = ApiDatevJahrRouteImport.update({
   id: '/api/datev/$jahr',
   path: '/api/datev/$jahr',
@@ -955,6 +961,7 @@ export interface FileRoutesByFullPath {
   '/api/bank/callback': typeof ApiBankCallbackRoute
   '/api/beleg/$id': typeof ApiBelegIdRoute
   '/api/belege/teilen': typeof ApiBelegeTeilenRoute
+  '/api/belegsuche/$id': typeof ApiBelegsucheIdRoute
   '/api/datev/$jahr': typeof ApiDatevJahrRoute
   '/api/dauerbeleg/$id': typeof ApiDauerbelegIdRoute
   '/api/eingang/ebay-kontoloeschung': typeof ApiEingangEbayKontoloeschungRoute
@@ -1097,6 +1104,7 @@ export interface FileRoutesByTo {
   '/api/bank/callback': typeof ApiBankCallbackRoute
   '/api/beleg/$id': typeof ApiBelegIdRoute
   '/api/belege/teilen': typeof ApiBelegeTeilenRoute
+  '/api/belegsuche/$id': typeof ApiBelegsucheIdRoute
   '/api/datev/$jahr': typeof ApiDatevJahrRoute
   '/api/dauerbeleg/$id': typeof ApiDauerbelegIdRoute
   '/api/eingang/ebay-kontoloeschung': typeof ApiEingangEbayKontoloeschungRoute
@@ -1241,6 +1249,7 @@ export interface FileRoutesById {
   '/api/bank/callback': typeof ApiBankCallbackRoute
   '/api/beleg/$id': typeof ApiBelegIdRoute
   '/api/belege/teilen': typeof ApiBelegeTeilenRoute
+  '/api/belegsuche/$id': typeof ApiBelegsucheIdRoute
   '/api/datev/$jahr': typeof ApiDatevJahrRoute
   '/api/dauerbeleg/$id': typeof ApiDauerbelegIdRoute
   '/api/eingang/ebay-kontoloeschung': typeof ApiEingangEbayKontoloeschungRoute
@@ -1385,6 +1394,7 @@ export interface FileRouteTypes {
     | '/api/bank/callback'
     | '/api/beleg/$id'
     | '/api/belege/teilen'
+    | '/api/belegsuche/$id'
     | '/api/datev/$jahr'
     | '/api/dauerbeleg/$id'
     | '/api/eingang/ebay-kontoloeschung'
@@ -1527,6 +1537,7 @@ export interface FileRouteTypes {
     | '/api/bank/callback'
     | '/api/beleg/$id'
     | '/api/belege/teilen'
+    | '/api/belegsuche/$id'
     | '/api/datev/$jahr'
     | '/api/dauerbeleg/$id'
     | '/api/eingang/ebay-kontoloeschung'
@@ -1670,6 +1681,7 @@ export interface FileRouteTypes {
     | '/api/bank/callback'
     | '/api/beleg/$id'
     | '/api/belege/teilen'
+    | '/api/belegsuche/$id'
     | '/api/datev/$jahr'
     | '/api/dauerbeleg/$id'
     | '/api/eingang/ebay-kontoloeschung'
@@ -1772,6 +1784,7 @@ export interface RootRouteChildren {
   ApiBankCallbackRoute: typeof ApiBankCallbackRoute
   ApiBelegIdRoute: typeof ApiBelegIdRoute
   ApiBelegeTeilenRoute: typeof ApiBelegeTeilenRoute
+  ApiBelegsucheIdRoute: typeof ApiBelegsucheIdRoute
   ApiDatevJahrRoute: typeof ApiDatevJahrRoute
   ApiDauerbelegIdRoute: typeof ApiDauerbelegIdRoute
   ApiEingangEbayKontoloeschungRoute: typeof ApiEingangEbayKontoloeschungRoute
@@ -2419,6 +2432,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBelegeTeilenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/belegsuche/$id': {
+      id: '/api/belegsuche/$id'
+      path: '/api/belegsuche/$id'
+      fullPath: '/api/belegsuche/$id'
+      preLoaderRoute: typeof ApiBelegsucheIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/datev/$jahr': {
       id: '/api/datev/$jahr'
       path: '/api/datev/$jahr'
@@ -3005,6 +3025,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiBankCallbackRoute: ApiBankCallbackRoute,
   ApiBelegIdRoute: ApiBelegIdRoute,
   ApiBelegeTeilenRoute: ApiBelegeTeilenRoute,
+  ApiBelegsucheIdRoute: ApiBelegsucheIdRoute,
   ApiDatevJahrRoute: ApiDatevJahrRoute,
   ApiDauerbelegIdRoute: ApiDauerbelegIdRoute,
   ApiEingangEbayKontoloeschungRoute: ApiEingangEbayKontoloeschungRoute,

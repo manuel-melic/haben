@@ -56,6 +56,7 @@ const STEUERBERATUNG_LAEDT = [
   "auswertungen/bwa.$format.ts",
   "beleg/$id.ts",
   "belegseite/$id.$nr.ts",
+  "belegsuche/$id.ts",
   "datev/$jahr.ts",
   "export/$jahr.ts",
   "kennzeichen.ts",
